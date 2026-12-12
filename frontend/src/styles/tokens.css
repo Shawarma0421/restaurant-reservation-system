@@ -1,0 +1,69 @@
+/* Design tokens — UI design page 16. Change values here to re-theme the whole app. */
+:root {
+  /* Palette */
+  --color-forest: #163d32;       /* primary buttons, operational sidebars */
+  --color-forest-hover: #0f2d24;
+  --color-forest-soft: #2c5447;  /* active sidebar item */
+  --color-sage: #e3eee7;         /* selected / informational surfaces */
+  --color-sage-strong: #cfe0d5;
+  --color-ivory: #faf7f0;        /* customer background */
+  --color-ops-bg: #f3f4ef;       /* operational background */
+  --color-copper: #a55836;       /* accents */
+  --color-ink: #20332c;          /* text */
+  --color-white: #ffffff;        /* cards, form surfaces */
+  --color-muted: #5f6f68;
+  --color-border: #d9ddd5;
+  --color-border-strong: #b9c2bb;
+  --color-table-head: #eef1ec;
+
+  /* Feedback */
+  --color-danger: #9a2f1f;
+  --color-danger-bg: #fbe9e5;
+  --color-danger-border: #ecc3b9;
+  --color-warning: #8a5a00;
+  --color-warning-bg: #fff1d6;
+  --color-info: #1e5574;
+  --color-info-bg: #e2eef5;
+  --color-neutral-bg: #e9ece8;
+  --color-focus: #a55836;
+
+  /* Typography */
+  --font-display: Georgia, 'Times New Roman', serif;           /* customer-facing headings */
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif; /* forms, navigation, tables */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.875rem;
+  --text-3xl: 2.375rem;
+  --text-hero: 3rem;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --tracking-label: 0.12em;
+
+  /* Spacing (4px scale) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* Shape & depth */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+  --shadow-card: 0 1px 2px rgba(22, 61, 50, 0.04);
+  --shadow-pop: 0 12px 32px rgba(22, 61, 50, 0.18);
+
+  /* Layout */
+  --content-max: 1180px;
+  --sidebar-width: 232px;
+  --control-height: 44px;
+}

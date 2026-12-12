@@ -1,0 +1,543 @@
+### Use with the VS Code "REST Client" extension: click "Send Request" above each block.
+@base = http://localhost:5000/api
+
+### Health
+GET {{base}}/health
+
+### Register a new customer
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Test Customer",
+  "email": "test@example.com",
+  "phone": "012-3456789",
+  "password": "Password123"
+}
+
+### Register with invalid data (should return 400 with field errors)
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "A",
+  "email": "not-an-email",
+  "password": "short"
+}
+
+### Login as customer
+# @name customerLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "customer@demo.com",
+  "password": "Password123"
+}
+
+### Login as manager
+# @name managerLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "manager@demo.com",
+  "password": "Password123"
+}
+
+### Login with wrong password (should return 401)
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "customer@demo.com",
+  "password": "wrong"
+}
+
+### Who am I? (customer)
+GET {{base}}/auth/me
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### Update profile
+PATCH {{base}}/auth/me
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "phone": "+60 12-999 8888"
+}
+
+### Customer tries admin route (should return 403)
+GET {{base}}/admin/users
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### Manager uses staff route (should return 200)
+GET {{base}}/staff/branches
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+### No token (should return 401)
+GET {{base}}/auth/me
+
+### Forgot password (dev mode returns devResetToken)
+# @name forgot
+POST {{base}}/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "customer2@demo.com"
+}
+
+### Reset password with the token from above
+POST {{base}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "token": "{{forgot.response.body.devResetToken}}",
+  "newPassword": "NewPass123"
+}
+
+############################################
+### STEP 3 — Restaurants & availability
+############################################
+
+### List all restaurants
+GET {{base}}/restaurants
+
+### Search by name or cuisine
+GET {{base}}/restaurants?search=pasta
+
+### Filter by city
+GET {{base}}/restaurants?city=Petaling Jaya
+
+### Values for cuisine / city dropdowns
+GET {{base}}/restaurants/filters
+
+### Restaurant details (with branches, opening hours, booking policy)
+GET {{base}}/restaurants/2
+
+### Restaurant that does not exist (should return 404)
+GET {{base}}/restaurants/999
+
+### Branch details
+GET {{base}}/branches/1
+
+### Available time slots — tomorrow, 2 guests
+# {{$localDatetime ...}} fills in tomorrow's date automatically
+GET {{base}}/branches/1/availability?date={{$localDatetime "YYYY-MM-DD" 1 d}}&partySize=2
+
+### Party too big (should return 400)
+GET {{base}}/branches/1/availability?date={{$localDatetime "YYYY-MM-DD" 1 d}}&partySize=12
+
+### Date in the past (should return 400)
+GET {{base}}/branches/1/availability?date=2020-01-01&partySize=2
+
+############################################
+### STEP 4 — Reservations (run "Login as customer" first)
+############################################
+
+### Make a reservation — Nasi Lemak House (auto-confirm), tomorrow 19:00
+# @name newBooking
+POST {{base}}/reservations
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "branchId": 1,
+  "date": "{{$localDatetime 'YYYY-MM-DD' 1 d}}",
+  "time": "19:00",
+  "partySize": 2,
+  "specialRequest": "Window seat please"
+}
+
+### Make a reservation — Pasta Fresca Bangsar (needs staff approval -> Pending)
+POST {{base}}/reservations
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "branchId": 2,
+  "date": "{{$localDatetime 'YYYY-MM-DD' 2 d}}",
+  "time": "12:00",
+  "partySize": 4
+}
+
+### Time not on a slot (should return 400)
+POST {{base}}/reservations
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "branchId": 1,
+  "date": "{{$localDatetime 'YYYY-MM-DD' 1 d}}",
+  "time": "16:00",
+  "partySize": 2
+}
+
+### Same request sent twice with the same Idempotency-Key -> second returns "duplicate": true
+POST {{base}}/reservations
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+Idempotency-Key: demo-key-12345
+
+{
+  "branchId": 1,
+  "date": "{{$localDatetime 'YYYY-MM-DD' 3 d}}",
+  "time": "12:00",
+  "partySize": 2
+}
+
+### Manager tries to book (should return 403)
+POST {{base}}/reservations
+Authorization: Bearer {{managerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "branchId": 1,
+  "date": "{{$localDatetime 'YYYY-MM-DD' 1 d}}",
+  "time": "19:00",
+  "partySize": 2
+}
+
+### My upcoming reservations
+GET {{base}}/reservations/my
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### My past / cancelled reservations
+GET {{base}}/reservations/my?scope=past
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### One reservation with its status history
+GET {{base}}/reservations/my/{{newBooking.response.body.reservation.reference}}
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### Cancel it
+POST {{base}}/reservations/my/{{newBooking.response.body.reservation.reference}}/cancel
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "reason": "Change of plans"
+}
+
+### My notifications
+GET {{base}}/notifications
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### Mark all notifications as read
+POST {{base}}/notifications/read-all
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+############################################
+### STEP 5 — Staff & manager (run "Login as customer" first)
+############################################
+
+### Login as staff (Nasi Lemak House, branch 1)
+# @name staffLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "staff@demo.com",
+  "password": "Password123"
+}
+
+### Login as Pasta Fresca manager (branches 2 and 3)
+# @name pastaManagerLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "manager2@demo.com",
+  "password": "Password123"
+}
+
+### Customer books Pasta Fresca Bangsar (status: pending)
+# @name pendingBooking
+POST {{base}}/reservations
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "branchId": 2,
+  "date": "{{$localDatetime 'YYYY-MM-DD' 2 d}}",
+  "time": "19:00",
+  "partySize": 4
+}
+
+### Branches I can manage
+GET {{base}}/staff/branches
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+
+### Pending bookings at Bangsar for that day
+GET {{base}}/staff/branches/2/reservations?date={{$localDatetime 'YYYY-MM-DD' 2 d}}&status=pending
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+
+### Booking details with history
+GET {{base}}/staff/branches/2/reservations/{{pendingBooking.response.body.reservation.reference}}
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+
+### Confirm it
+PATCH {{base}}/staff/branches/2/reservations/{{pendingBooking.response.body.reservation.reference}}/status
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "status": "confirmed"
+}
+
+### Try to mark it Completed straight away (should return 409 — must be Seated first)
+PATCH {{base}}/staff/branches/2/reservations/{{pendingBooking.response.body.reservation.reference}}/status
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "status": "completed"
+}
+
+### Reject without a reason (should return 400)
+PATCH {{base}}/staff/branches/2/reservations/{{pendingBooking.response.body.reservation.reference}}/status
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "status": "rejected"
+}
+
+### Move the booking to table id 11 (T5 at Bangsar, seats 6)
+PATCH {{base}}/staff/branches/2/reservations/{{pendingBooking.response.body.reservation.reference}}/table
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "tableId": 11
+}
+
+### Table schedule for that day
+GET {{base}}/staff/branches/2/tables/schedule?date={{$localDatetime 'YYYY-MM-DD' 2 d}}
+Authorization: Bearer {{pastaManagerLogin.response.body.token}}
+
+### Nasi Lemak staff tries to open Pasta Fresca bookings (should return 404)
+GET {{base}}/staff/branches/2/reservations
+Authorization: Bearer {{staffLogin.response.body.token}}
+
+### Nasi Lemak staff: today's bookings at their own branch
+GET {{base}}/staff/branches/1/reservations
+Authorization: Bearer {{staffLogin.response.body.token}}
+
+### Customer tries a staff route (should return 403)
+GET {{base}}/staff/branches
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+############################################
+### STEP 6A — Manager: settings, tables, reports, staff
+### (run "Login as manager" near the top first — Nasi Lemak House, branch 1)
+############################################
+
+### Branch settings + opening hours
+GET {{base}}/manage/branches/1
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+### Update booking rules
+PATCH {{base}}/manage/branches/1
+Authorization: Bearer {{managerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "maxPartySize": 8,
+  "turnaroundBufferMinutes": 15,
+  "cancellationCutoffHours": 3,
+  "phone": "03-2141 0000"
+}
+
+### Replace opening hours (Mon–Fri dinner only 18:00–22:00, weekends lunch + dinner)
+PUT {{base}}/manage/branches/1/hours
+Authorization: Bearer {{managerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "hours": [
+    { "dayOfWeek": 1, "open": "18:00", "close": "22:00" },
+    { "dayOfWeek": 2, "open": "18:00", "close": "22:00" },
+    { "dayOfWeek": 3, "open": "18:00", "close": "22:00" },
+    { "dayOfWeek": 4, "open": "18:00", "close": "22:00" },
+    { "dayOfWeek": 5, "open": "18:00", "close": "23:00" },
+    { "dayOfWeek": 6, "open": "11:00", "close": "15:00" },
+    { "dayOfWeek": 6, "open": "18:00", "close": "23:00" },
+    { "dayOfWeek": 0, "open": "11:00", "close": "15:00" },
+    { "dayOfWeek": 0, "open": "18:00", "close": "22:00" }
+  ]
+}
+
+### Overlapping hours (should return 400)
+PUT {{base}}/manage/branches/1/hours
+Authorization: Bearer {{managerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "hours": [
+    { "dayOfWeek": 1, "open": "11:00", "close": "15:00" },
+    { "dayOfWeek": 1, "open": "14:00", "close": "22:00" }
+  ]
+}
+
+### List tables
+GET {{base}}/manage/branches/1/tables
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+### Add a table
+POST {{base}}/manage/branches/1/tables
+Authorization: Bearer {{managerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "label": "Patio-1",
+  "capacity": 4
+}
+
+### Rename table 1
+PATCH {{base}}/manage/branches/1/tables/1
+Authorization: Bearer {{managerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "label": "Window-1"
+}
+
+### Report — last 30 days
+GET {{base}}/manage/branches/1/reports
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+### Report — custom period
+GET {{base}}/manage/branches/1/reports?from=2026-11-01&to=2026-11-30
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+### Branch staff
+GET {{base}}/manage/branches/1/staff
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+### Create a staff account for this branch
+POST {{base}}/manage/branches/1/staff
+Authorization: Bearer {{managerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "fullName": "New Waiter",
+  "email": "waiter@demo.com",
+  "password": "Waiter123"
+}
+
+### Manager tries another restaurant's branch (should return 404)
+GET {{base}}/manage/branches/2
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+############################################
+### STEP 6B — Admin
+############################################
+
+### Login as admin
+# @name adminLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@demo.com",
+  "password": "Password123"
+}
+
+### All users
+GET {{base}}/admin/users
+Authorization: Bearer {{adminLogin.response.body.token}}
+
+### Managers only
+GET {{base}}/admin/users?role=manager
+Authorization: Bearer {{adminLogin.response.body.token}}
+
+### Create a manager for Pasta Fresca Petaling Jaya (branch 3)
+# @name newManager
+POST {{base}}/admin/users
+Authorization: Bearer {{adminLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "fullName": "Pat PJ",
+  "email": "pj.manager@demo.com",
+  "password": "Manager123",
+  "role": "manager",
+  "branchIds": [3]
+}
+
+### Change their branches
+PUT {{base}}/admin/users/{{newManager.response.body.user.id}}/branches
+Authorization: Bearer {{adminLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "branchIds": [2, 3]
+}
+
+### Suspend customer2 (user id 6)
+PATCH {{base}}/admin/users/6
+Authorization: Bearer {{adminLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "isActive": false,
+  "reason": "Repeated no-shows"
+}
+
+### Reactivate customer2
+PATCH {{base}}/admin/users/6
+Authorization: Bearer {{adminLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "isActive": true
+}
+
+### All restaurants (including pending / suspended)
+GET {{base}}/admin/restaurants
+Authorization: Bearer {{adminLogin.response.body.token}}
+
+### Register a new restaurant (starts as pending — hidden from customers)
+# @name newRestaurant
+POST {{base}}/admin/restaurants
+Authorization: Bearer {{adminLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "name": "Sushi Zen",
+  "cuisine": "Japanese",
+  "description": "Omakase and sushi bar."
+}
+
+### Add a branch to it
+POST {{base}}/admin/restaurants/{{newRestaurant.response.body.restaurant.id}}/branches
+Authorization: Bearer {{adminLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "name": "Mont Kiara",
+  "address": "Jalan Kiara, Mont Kiara",
+  "city": "Kuala Lumpur"
+}
+
+### Approve it (now visible to customers)
+PATCH {{base}}/admin/restaurants/{{newRestaurant.response.body.restaurant.id}}
+Authorization: Bearer {{adminLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "status": "active"
+}
+
+### Audit log — latest events
+GET {{base}}/admin/audit
+Authorization: Bearer {{adminLogin.response.body.token}}
+
+### Audit log — reservation events only
+GET {{base}}/admin/audit?action=reservation
+Authorization: Bearer {{adminLogin.response.body.token}}
+
+### Manager tries admin route (should return 403)
+GET {{base}}/admin/users
+Authorization: Bearer {{managerLogin.response.body.token}}

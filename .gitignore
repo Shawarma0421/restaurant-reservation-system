@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+*.zip
+*.code-workspace
+.vscode/
+*.log
+Thumbs.db

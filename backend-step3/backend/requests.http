@@ -1,0 +1,132 @@
+### Use with the VS Code "REST Client" extension: click "Send Request" above each block.
+@base = http://localhost:5000/api
+
+### Health
+GET {{base}}/health
+
+### Register a new customer
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "Test Customer",
+  "email": "test@example.com",
+  "phone": "012-3456789",
+  "password": "Password123"
+}
+
+### Register with invalid data (should return 400 with field errors)
+POST {{base}}/auth/register
+Content-Type: application/json
+
+{
+  "fullName": "A",
+  "email": "not-an-email",
+  "password": "short"
+}
+
+### Login as customer
+# @name customerLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "customer@demo.com",
+  "password": "Password123"
+}
+
+### Login as manager
+# @name managerLogin
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "manager@demo.com",
+  "password": "Password123"
+}
+
+### Login with wrong password (should return 401)
+POST {{base}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "customer@demo.com",
+  "password": "wrong"
+}
+
+### Who am I? (customer)
+GET {{base}}/auth/me
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### Update profile
+PATCH {{base}}/auth/me
+Authorization: Bearer {{customerLogin.response.body.token}}
+Content-Type: application/json
+
+{
+  "phone": "+60 12-999 8888"
+}
+
+### Customer tries admin route (should return 403)
+GET {{base}}/test/admin
+Authorization: Bearer {{customerLogin.response.body.token}}
+
+### Manager uses staff route (should return 200)
+GET {{base}}/test/staff
+Authorization: Bearer {{managerLogin.response.body.token}}
+
+### No token (should return 401)
+GET {{base}}/auth/me
+
+### Forgot password (dev mode returns devResetToken)
+# @name forgot
+POST {{base}}/auth/forgot-password
+Content-Type: application/json
+
+{
+  "email": "customer2@demo.com"
+}
+
+### Reset password with the token from above
+POST {{base}}/auth/reset-password
+Content-Type: application/json
+
+{
+  "token": "{{forgot.response.body.devResetToken}}",
+  "newPassword": "NewPass123"
+}
+
+############################################
+### STEP 3 — Restaurants & availability
+############################################
+
+### List all restaurants
+GET {{base}}/restaurants
+
+### Search by name or cuisine
+GET {{base}}/restaurants?search=pasta
+
+### Filter by city
+GET {{base}}/restaurants?city=Petaling Jaya
+
+### Values for cuisine / city dropdowns
+GET {{base}}/restaurants/filters
+
+### Restaurant details (with branches, opening hours, booking policy)
+GET {{base}}/restaurants/2
+
+### Restaurant that does not exist (should return 404)
+GET {{base}}/restaurants/999
+
+### Branch details
+GET {{base}}/branches/1
+
+### Available time slots — tomorrow, 2 guests
+# {{$localDatetime ...}} fills in tomorrow's date automatically
+GET {{base}}/branches/1/availability?date={{$localDatetime "YYYY-MM-DD" 1 d}}&partySize=2
+
+### Party too big (should return 400)
+GET {{base}}/branches/1/availability?date={{$localDatetime "YYYY-MM-DD" 1 d}}&partySize=12
+
+### Date in the past (should return 400)
+GET {{base}}/branches/1/availability?date=2020-01-01&partySize=2
