@@ -1,88 +1,97 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../api/client';
-import { useScope } from '../../layouts/OpsLayout';
-import { TIMEZONE_LABEL } from '../../config/copy';
-import { longDate, time12 } from '../../utils/format';
-import { Alert, Card, Empty, Loading, StatCard, StatusChip } from '../../components/ui';
-import FilterBar from './FilterBar';
-import ReasonDialog from './ReasonDialog';
-import ReservationPanel from './ReservationPanel';
-import { useServiceFilters } from './useServiceFilters';
-import { useStatusActions } from './useStatusActions';
+import { STATUS_LABEL } from '../../config/copy';
+import { guests, shortDate, stamp, time12 } from '../../utils/format';
+import { Alert, Button, Card, KV, Loading, Select, StatusChip } from '../../components/ui';
+import { ACTIONS } from './actions';
 
-// Restaurant staff · Reservations (UI page 8, FR-09, US-09/10)
-export default function ReservationsPage() {
-  const { branchId } = useScope();
-  const [filters, set] = useServiceFilters();
+// Restaurant staff · Details of the selected reservation, with its actions and history (UI page 8, FR-09, US-10)
+export default function ReservationPanel({ branchId, reference, actions }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [tableId, setTableId] = useState('');
 
-  const load = useCallback(() => {
-    api(`/staff/branches/${branchId}/reservations`, { query: { date: filters.date, service: filters.service, status: filters.status, search: filters.search } })
-      .then((d) => { setData(d); setError(''); })
-      .catch((err) => setError(err.message));
-  }, [branchId, filters.date, filters.service, filters.status, filters.search]);
+  // Reload when another booking is picked, or after an action has changed this one
+  useEffect(() => {
+    let live = true;
+    setError('');
+    api(`/staff/branches/${branchId}/reservations/${reference}`)
+      .then((d) => { if (live) { setData(d); setTableId(''); } })
+      .catch((err) => { if (live) setError(err.message); });
+    return () => { live = false; };
+  }, [branchId, reference, actions.message]);
 
-  // Refresh every minute so new online requests appear
-  useEffect(() => { setData(null); load(); const id = setInterval(load, 60000); return () => clearInterval(id); }, [load]);
+  if (error) return <Card><Alert type="error">{error}</Alert></Card>;
+  if (!data) return <Card className="sticky-panel"><Loading /></Card>;
+  const switching = data.reservation.reference !== reference;
 
-  const actions = useStatusActions(branchId, load);
-  const selected = data?.data.find((r) => r.reference === filters.ref) || data?.data[0];
+  const r = data.reservation;
+  const options = ACTIONS[r.status] || [];
+  const canPickTable = ['pending', 'confirmed', 'seated'].includes(r.status) && data.freeTables.length > 0;
+
+  function run(action) {
+    // When confirming, send the table staff picked (otherwise the server picks the smallest free one)
+    const extra = action.to === 'confirmed' && tableId ? { tableId: Number(tableId) } : undefined;
+    actions.run(r, action, extra);
+  }
 
   return (
-    <div className="stack-lg">
-      <div>
-        <h1 className="ops-title">Reservations</h1>
-        <p className="lead">{longDate(filters.date)} · {filters.service ? `${filters.service} service` : 'All services'} · {TIMEZONE_LABEL}</p>
+    <Card className={`stack sticky-panel ${switching ? 'is-refreshing' : ''}`} aria-label={`Reservation ${r.reference}`} aria-busy={switching}>
+      <div className="spread">
+        <div>
+          <p className="eyebrow">Reservation</p>
+          <h2 className="ops-title" style={{ fontSize: 'var(--text-xl)' }}>{r.reference}</h2>
+        </div>
+        <StatusChip status={r.status} />
       </div>
 
-      {data && (
-        <div className="grid-3">
-          <StatCard label="Pending" value={data.counts.pending} note="Awaiting decision" />
-          <StatCard label="Confirmed" value={data.counts.confirmed} note="Upcoming check-ins" />
-          <StatCard label="Seated" value={data.counts.seated} note="At their tables" />
+      {actions.error && <Alert type="error">{actions.error}</Alert>}
+
+      <KV rows={[
+        ['Guest', r.customer?.name],
+        r.customer?.phone && ['Phone', <a key="p" href={`tel:${r.customer.phone}`}>{r.customer.phone}</a>],
+        r.customer?.email && ['Email', r.customer.email],
+        ['Date', shortDate(r.date)],
+        ['Time', `${time12(r.time)}${r.endTime ? ` – ${time12(r.endTime)}` : ''}${r.service ? ` · ${r.service}` : ''}`],
+        ['Party', guests(r.partySize)],
+        ['Asked for', r.seatingArea || 'No preference'],
+        ['Table', r.table ? `${r.table}${r.tableCapacity ? ` (seats ${r.tableCapacity})` : ''}${r.tableArea ? ` · ${r.tableArea}` : ''}` : 'Not assigned yet'],
+      ]} />
+
+      {r.specialRequest && <div className="note-box"><b>Special request</b>{r.specialRequest}</div>}
+      {r.statusReason && <div className="note-box"><b>Reason given</b>{r.statusReason}</div>}
+
+      {canPickTable && (
+        <div className="row">
+          <Select label={r.status === 'pending' ? 'Table to assign' : 'Move to table'} value={tableId} onChange={(e) => setTableId(e.target.value)}
+            options={[['', r.status === 'pending' ? `Smallest free table${r.seatingArea ? ` (${r.seatingArea} first)` : ''}` : 'Choose a table'],
+              ...data.freeTables.map((t) => [t.id, `${t.label} · seats ${t.capacity}${t.area ? ` · ${t.area}` : ''}${t.area && t.area === r.seatingArea ? ' (requested)' : ''}`])]} />
+          {r.status !== 'pending' && (
+            <Button variant="secondary" disabled={!tableId || actions.busy} onClick={() => actions.moveTable(r, tableId)}>Move table</Button>
+          )}
         </div>
       )}
 
-      <FilterBar filters={filters} set={set} services={data?.services} />
+      {options.length > 0 && (
+        <div className="row-center">
+          {options.map((a) => (
+            <Button key={a.to} variant={a.variant} disabled={actions.busy} onClick={() => run(a)}>{a.label}</Button>
+          ))}
+        </div>
+      )}
 
-      {actions.message && <Alert type="success">{actions.message}</Alert>}
-      {error && <Alert type="error">{error}</Alert>}
-      {!data && !error && <Loading />}
-
-      {data && (
-        <div className="split-wide">
-          <Card className="card-flush">
-            <div className="table-wrap">
-              <table className="table">
-                <thead><tr><th>Reference</th><th>Guest</th><th>Time</th><th>Party</th><th>Table</th><th>Status</th></tr></thead>
-                <tbody>
-                  {data.data.map((r) => (
-                    <tr key={r.id} className={`clickable ${r.reference === selected?.reference ? 'is-selected' : ''}`}
-                      onClick={() => set({ ref: r.reference })} onKeyDown={(e) => e.key === 'Enter' && set({ ref: r.reference })} tabIndex={0}
-                      aria-selected={r.reference === selected?.reference}>
-                      <td>{r.reference}</td>
-                      <td>{r.customer.name}</td>
-                      <td>{time12(r.time)}</td>
-                      <td>{r.partySize}</td>
-                      <td>{r.table || '—'}</td>
-                      <td><StatusChip status={r.status} wide /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {data.data.length === 0 && <Empty>No reservations match these filters.</Empty>}
+      {data.history.length > 0 && (
+        <div className="stack">
+          <h3 className="card-title">History</h3>
+          {data.history.map((h, i) => (
+            <div key={i} className={i ? 'activity-item' : ''}>
+              <p className="small"><b>{h.from ? `${STATUS_LABEL[h.from] || h.from} → ` : ''}{STATUS_LABEL[h.to] || h.to}</b>{h.by ? ` · ${h.by}` : ''}</p>
+              {h.reason && <p className="small">{h.reason}</p>}
+              <p className="xsmall muted">{stamp(h.at)}</p>
             </div>
-          </Card>
-          {selected && <ReservationPanel branchId={branchId} reference={selected.reference} actions={actions} />}
+          ))}
         </div>
       )}
-
-      {actions.reasonFor && (
-        <ReasonDialog reservation={actions.reasonFor.reservation} action={actions.reasonFor.action}
-          onClose={() => actions.setReasonFor(null)}
-          onSubmit={(reason) => actions.change(actions.reasonFor.reservation, actions.reasonFor.action.to, { reason })} />
-      )}
-    </div>
+    </Card>
   );
 }

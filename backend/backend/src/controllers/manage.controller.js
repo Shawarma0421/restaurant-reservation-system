@@ -143,31 +143,31 @@ async function replaceHours(req, res) {
 // GET /api/manage/branches/:branchId/tables
 async function listTables(req, res) {
   const { rows } = await query(
-    `SELECT t.id, t.label, t.capacity, t.is_active,
+    `SELECT t.id, t.label, t.capacity, t.area, t.is_active,
             (SELECT count(*)::int FROM reservations r
               WHERE r.table_id = t.id AND r.status IN ${ACTIVE} AND r.end_time > now()) AS upcoming_bookings
-       FROM dining_tables t WHERE t.branch_id = $1 ORDER BY t.label`,
+       FROM dining_tables t WHERE t.branch_id = $1 ORDER BY t.area, t.label`,
     [req.validated.params.branchId]
   );
   res.json({
-    data: rows.map((t) => ({ id: t.id, label: t.label, capacity: t.capacity, isActive: t.is_active, upcomingBookings: t.upcoming_bookings })),
+    data: rows.map((t) => ({ id: t.id, label: t.label, capacity: t.capacity, area: t.area, isActive: t.is_active, upcomingBookings: t.upcoming_bookings })),
   });
 }
 
 // POST /api/manage/branches/:branchId/tables
 async function createTable(req, res) {
   const { branchId } = req.validated.params;
-  const { label, capacity } = req.validated.body;
+  const { label, capacity, area } = req.validated.body;
   const { rows } = await query(
-    'INSERT INTO dining_tables (branch_id, label, capacity) VALUES ($1, $2, $3) RETURNING id, label, capacity, is_active',
-    [branchId, label, capacity]
+    'INSERT INTO dining_tables (branch_id, label, capacity, area) VALUES ($1, $2, $3, $4) RETURNING id, label, capacity, area, is_active',
+    [branchId, label, capacity, area]
   ).catch((err) => {
     if (err.code === '23505') throw new AppError(409, `A table labelled "${label}" already exists`);
     throw err;
   });
 
-  await logAudit({ actorId: req.user.id, action: 'table.create', entityType: 'table', entityId: rows[0].id, details: { branchId, label, capacity }, ip: req.ip });
-  res.status(201).json({ table: { id: rows[0].id, label: rows[0].label, capacity: rows[0].capacity, isActive: rows[0].is_active } });
+  await logAudit({ actorId: req.user.id, action: 'table.create', entityType: 'table', entityId: rows[0].id, details: { branchId, label, capacity, area }, ip: req.ip });
+  res.status(201).json({ table: { id: rows[0].id, label: rows[0].label, capacity: rows[0].capacity, area: rows[0].area, isActive: rows[0].is_active } });
 }
 
 // PATCH /api/manage/branches/:branchId/tables/:tableId
@@ -207,9 +207,10 @@ async function updateTable(req, res) {
 
     const upd = await db.query(
       `UPDATE dining_tables
-          SET label = COALESCE($2, label), capacity = COALESCE($3, capacity), is_active = COALESCE($4, is_active)
-        WHERE id = $1 RETURNING id, label, capacity, is_active`,
-      [tableId, changes.label ?? null, changes.capacity ?? null, changes.isActive ?? null]
+          SET label = COALESCE($2, label), capacity = COALESCE($3, capacity), is_active = COALESCE($4, is_active),
+              area = COALESCE($5, area)
+        WHERE id = $1 RETURNING id, label, capacity, area, is_active`,
+      [tableId, changes.label ?? null, changes.capacity ?? null, changes.isActive ?? null, changes.area ?? null]
     ).catch((err) => {
       if (err.code === '23505') throw new AppError(409, `A table labelled "${changes.label}" already exists`);
       throw err;
@@ -219,7 +220,7 @@ async function updateTable(req, res) {
     return upd.rows[0];
   });
 
-  res.json({ table: { id: table.id, label: table.label, capacity: table.capacity, isActive: table.is_active } });
+  res.json({ table: { id: table.id, label: table.label, capacity: table.capacity, area: table.area, isActive: table.is_active } });
 }
 
 // ---------------- Reports (FR-12, US-13) ----------------

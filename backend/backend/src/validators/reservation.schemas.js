@@ -9,6 +9,8 @@ const createReservationSchema = z.object({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must be in HH:MM format'),
   partySize: z.coerce.number().int('Party size must be a whole number').min(1, 'Party size must be at least 1').max(50),
   specialRequest: z.string().trim().max(500, 'Special request is too long').optional(),
+  // Seating area the customer prefers, e.g. "Window"; empty or null = no preference
+  seatingArea: z.string().trim().max(30).nullable().optional().transform((v) => (v === '' ? null : v)),
   // Optional: the frontend sends a random id per booking attempt so a double-click
   // or retry returns the same booking instead of creating a second one (report 10.7).
   idempotencyKey: z.string().trim().min(8).max(100).optional(),

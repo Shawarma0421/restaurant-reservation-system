@@ -6,6 +6,8 @@ import DiscoverPage from './pages/public/DiscoverPage';
 import RestaurantPage from './pages/public/RestaurantPage';
 import AccountPage from './pages/public/AccountPage';
 import ResetPasswordPage from './pages/public/ResetPasswordPage';
+import CuisinesPage from './pages/public/CuisinesPage';
+import CreditsPage from './pages/public/CreditsPage';
 import ReviewPage from './pages/customer/ReviewPage';
 import MyReservationsPage from './pages/customer/MyReservationsPage';
 import AccountSettingsPage from './pages/customer/AccountSettingsPage';
@@ -28,6 +30,8 @@ export default function App() {
       <Route element={<CustomerLayout />}>
         <Route path="/" element={<DiscoverPage />} />
         <Route path="/restaurants/:id" element={<RestaurantPage />} />
+        <Route path="/cuisines" element={<CuisinesPage />} />
+        <Route path="/credits" element={<CreditsPage />} />
         <Route path="/restaurants/:id/review" element={<ProtectedRoute roles={['customer']}><ReviewPage /></ProtectedRoute>} />
         <Route path="/login" element={<AccountPage />} />
         <Route path="/register" element={<AccountPage />} />

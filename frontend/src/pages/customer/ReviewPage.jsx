@@ -31,7 +31,7 @@ export default function ReviewPage() {
   async function send() {
     setBusy(true); setConflict(''); setError('');
     try {
-      const body = { date: sel.date, time: sel.time, partySize: sel.party, ...(note.trim() && { specialRequest: note.trim() }) };
+      const body = { date: sel.date, time: sel.time, partySize: sel.party, seatingArea: sel.area || null, ...(note.trim() && { specialRequest: note.trim() }) };
       const d = sel.edit
         ? await api(`/reservations/my/${sel.edit}`, { method: 'PATCH', body })
         : await api('/reservations', { method: 'POST', headers: { 'Idempotency-Key': key.current }, body: { ...body, branchId: sel.branch } });
@@ -65,6 +65,7 @@ export default function ReviewPage() {
             ['Date', longDate(sel.date)],
             ['Time', `${time12(sel.time)} ${TIMEZONE_LABEL}`],
             ['Guests', guests(sel.party)],
+            ['Seating area', sel.area || 'No preference'],
             ['Booked by', user.fullName],
             sel.edit && ['Booking reference', sel.edit],
           ]} />
@@ -80,8 +81,8 @@ export default function ReviewPage() {
           {error && <Alert type="error">{error}</Alert>}
           {conflict ? (
             <>
-              <Alert type="error" title={`${time12(sel.time)} is no longer available.`}>Your date and party size have been kept. Choose another time.</Alert>
-              <Button variant="secondary" onClick={() => backToSelection(false)}>Choose another time</Button>
+              <Alert type="error" title={`${time12(sel.time)} is no longer available${sel.area ? ` in ${sel.area}` : ''}.`}>Your date and party size have been kept. Choose another {sel.area ? 'area or ' : ''}time.</Alert>
+              <Button variant="secondary" onClick={() => backToSelection(false)}>Choose another {sel.area ? 'area or ' : ''}time</Button>
             </>
           ) : (
             <div className="mobile-sticky-action">

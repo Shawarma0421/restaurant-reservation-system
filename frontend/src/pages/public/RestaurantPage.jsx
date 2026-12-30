@@ -59,17 +59,31 @@ export default function RestaurantPage() {
 
   function choose(changes) {
     const next = { ...sel, branch: branch?.id, date, ...changes };
-    if (!('time' in changes)) next.time = ''; // a new date, party or branch needs a new time
+    if ('branch' in changes) next.area = ''; // areas differ between branches
+    if ('area' in changes) {
+      // Keep the chosen time if the new area still has a table then
+      const slot = availability?.slots.find((s) => s.time === sel.time);
+      if (!slot || !freeIn(slot, changes.area)) next.time = '';
+    } else if (!('time' in changes)) next.time = ''; // a new date, party or branch needs a new time
     setParams(selectionQuery(next), { replace: true });
   }
+
+  // Tables left for a slot, in one seating area or in total
+  const freeIn = (s, area) => (area ? s.tablesByArea?.[area] || 0 : s.tablesLeft ?? (s.available ? 1 : 0));
+  // Only use an area this branch actually has (an old link might name one that no longer exists)
+  const validArea = availability?.areas?.includes(sel.area) ? sel.area : '';
+  const slotOpen = (s) => s.available && freeIn(s, validArea) > 0;
 
   if (error) return <Alert type="error">{error}</Alert>;
   if (!restaurant) return <Loading />;
 
   const canBook = !user || user.role === 'customer';
   const groups = availability?.slots.reduce((acc, s) => { (acc[s.service] ||= []).push(s); return acc; }, {}) || {};
-  const fullyBooked = availability?.slots.filter((s) => s.reason === 'fully_booked').map((s) => s.time) || [];
-  const noneFree = availability?.isOpen && availability.slots.every((s) => !s.available);
+  const areas = availability?.areas || [];
+  const area = areas.includes(sel.area) ? sel.area : '';
+  const chosenSlot = availability?.slots.find((s) => s.time === sel.time);
+  const fullyBooked = availability?.slots.filter((s) => s.reason === 'fully_booked' || (s.available && !slotOpen(s))).map((s) => s.time) || [];
+  const noneFree = availability?.isOpen && availability.slots.every((s) => !slotOpen(s));
   const review = () => navigate(`/restaurants/${id}/review?${selectionQuery({ ...sel, branch: branch.id, date })}`);
 
   return (
@@ -122,8 +136,28 @@ export default function RestaurantPage() {
               options={Array.from({ length: policy?.maxPartySize || 8 }, (_, i) => [i + 1, guests(i + 1)])} />
           </div>
 
+          {areas.length > 1 && (
+            <div>
+              <div className="label" id="area-label" style={{ marginBottom: 8 }}>Seating area</div>
+              <div className="area-grid" role="radiogroup" aria-labelledby="area-label">
+                {['', ...areas].map((a) => {
+                  const left = chosenSlot ? freeIn(chosenSlot, a) : null;
+                  return (
+                    <button key={a || 'any'} type="button" role="radio" aria-checked={area === a}
+                      className={`area-option ${area === a ? 'selected' : ''}`} onClick={() => choose({ area: a })}>
+                      <span className="area-name">{a || 'Any area'}</span>
+                      <span className="area-left">
+                        {left === null ? 'Pick a time to see tables left' : left === 0 ? 'Full at this time' : `${left} table${left === 1 ? '' : 's'} left at ${time12(sel.time)}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div>
-            <div className="label" style={{ marginBottom: 8 }}>Available times · <span className="muted">{TIMEZONE_LABEL}</span></div>
+            <div className="label" style={{ marginBottom: 8 }}>Available times{area ? ` · ${area}` : ''} · <span className="muted">{TIMEZONE_LABEL}</span></div>
             {availError && <Alert type="error">{availError}</Alert>}
             {!availability && !availError && <Loading text="Checking availability…" />}
             {availability && !availability.isOpen && <Alert type="info" title="Closed on this day" inline>Choose another date.</Alert>}
@@ -133,11 +167,12 @@ export default function RestaurantPage() {
                 {Object.keys(groups).length > 1 && <div className="small muted" style={{ marginBottom: 6 }}>{service}</div>}
                 <div className="slot-grid">
                   {slots.map((s) => (
-                    <button key={s.time} type="button" className={`slot ${sel.time === s.time ? 'selected' : ''}`} disabled={!s.available}
+                    <button key={s.time} type="button" className={`slot ${sel.time === s.time ? 'selected' : ''}`} disabled={!slotOpen(s)}
                       aria-pressed={sel.time === s.time}
-                      aria-label={`${time12(s.time)}${s.available ? '' : s.reason === 'too_soon' ? ', too soon to book' : ', fully booked'}`}
+                      aria-label={`${time12(s.time)}${slotOpen(s) ? `, ${freeIn(s, area)} tables left` : s.reason === 'too_soon' ? ', too soon to book' : ', fully booked'}`}
                       onClick={() => choose({ time: s.time })}>
-                      {time12(s.time)}
+                      <span>{time12(s.time)}</span>
+                      {slotOpen(s) && <span className="slot-left">{freeIn(s, area)} left</span>}
                     </button>
                   ))}
                 </div>

@@ -14,16 +14,39 @@ export default function ReportsPage() {
   const [applied, setApplied] = useState(form);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState(null);
 
   useEffect(() => { setForm((f) => ({ ...f, branch: branch.id })); setApplied((a) => ({ ...a, branch: branch.id })); }, [branch.id]);
 
   useEffect(() => {
-    setData(null); setError('');
-    api(`/manage/branches/${applied.branch}/reports`, { query: { from: applied.from, to: applied.to } }).then(setData).catch((err) => setError(err.message));
+    // Keep the old numbers on screen while the new ones load, so the page does not flash empty
+    let live = true;
+    setBusy(true); setError('');
+    api(`/manage/branches/${applied.branch}/reports`, { query: { from: applied.from, to: applied.to } })
+      .then((d) => { if (live) { setData(d); setUpdatedAt(new Date()); } })
+      .catch((err) => { if (live) setError(err.message); })
+      .finally(() => { if (live) setBusy(false); });
+    return () => { live = false; };
   }, [applied]);
+
+  // Quick ranges; upcoming ranges matter because most bookings are for future dates
+  const PRESETS = [
+    ['Last 7 days', -6, 0],
+    ['Last 30 days', -29, 0],
+    ['Next 7 days', 0, 6],
+    ['Next 30 days', 0, 29],
+  ];
+  function preset(from, to) {
+    const next = { ...form, branch: Number(form.branch), from: isoDate(from), to: isoDate(to) };
+    setForm(next);
+    if (next.branch !== branch.id) setBranchId(next.branch);
+    setApplied(next);
+  }
 
   function apply(e) {
     e.preventDefault();
+    if (!form.from || !form.to || form.from > form.to) { setError('Choose a start date on or before the end date.'); return; }
     if (Number(form.branch) !== branch.id) setBranchId(Number(form.branch));
     setApplied({ ...form, branch: Number(form.branch) });
   }
@@ -39,16 +62,28 @@ export default function ReportsPage() {
         <p className="lead">{reportBranch.name} branch · {dayMonthYear(applied.from)} – {dayMonthYear(applied.to)}</p>
       </div>
 
-      <form className="row" onSubmit={apply} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 'var(--space-3)', alignItems: 'end' }}>
+      <form className="report-filters" onSubmit={apply}>
         <Select label="Branch" value={form.branch} onChange={(e) => setForm({ ...form, branch: e.target.value })}
           options={branches.map((b) => [b.id, branches.length > 1 ? `${b.restaurant.name} · ${b.name}` : b.name])} />
         <Field label="From">{(a) => <input className="input" type="date" {...a} value={form.from} max={form.to} onChange={(e) => setForm({ ...form, from: e.target.value })} />}</Field>
         <Field label="To">{(a) => <input className="input" type="date" {...a} value={form.to} min={form.from} onChange={(e) => setForm({ ...form, to: e.target.value })} />}</Field>
-        <Button type="submit">Apply filters</Button>
+        <Button type="submit" disabled={busy}>{busy ? 'Loading…' : 'Apply filters'}</Button>
       </form>
+
+      <div className="row-center">
+        <span className="small muted">Quick range:</span>
+        {PRESETS.map(([label, f, t2]) => {
+          const on = applied.from === isoDate(f) && applied.to === isoDate(t2);
+          return <button key={label} type="button" className={`pill ${on ? 'active' : ''}`} aria-pressed={on} onClick={() => preset(f, t2)}>{label}</button>;
+        })}
+        {updatedAt && !busy && <span className="small muted">Updated {updatedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</span>}
+      </div>
 
       {error && <Alert type="error">{error}</Alert>}
       {!data && !error && <Loading />}
+      {data && t?.bookings === 0 && !busy && (
+        <Alert type="info">No reservations at {reportBranch.name} with a visit date in this range. Try “Next 30 days” — bookings are counted by the date of the visit, not the day they were made.</Alert>
+      )}
 
       {data && (
         <>

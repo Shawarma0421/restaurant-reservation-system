@@ -128,13 +128,19 @@ export function Empty({ children }) {
 // Accessible confirmation / form dialog (Escape closes, focus moves inside)
 export function Dialog({ title, onClose, children, actions }) {
   const ref = useRef(null);
+  // Keep the latest onClose without re-running the effect: parents pass a new function on every
+  // render (every keystroke), and re-running it used to move focus to the close button each time.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const prev = document.activeElement;
-    ref.current?.querySelector('input, select, textarea, button')?.focus();
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    // Focus the first form field; fall back to the first button only if there are no fields
+    const box = ref.current;
+    (box?.querySelector('input:not([disabled]), select:not([disabled]), textarea:not([disabled])') || box?.querySelector('button'))?.focus();
+    const onKey = (e) => e.key === 'Escape' && closeRef.current();
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('keydown', onKey); prev?.focus?.(); };
-  }, [onClose]);
+  }, []); // runs once when the dialog opens
   return (
     <div className="dialog-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title} ref={ref}>

@@ -6,6 +6,7 @@ export function readSelection(params) {
     party: Number(params.get('party')) || 2,
     time: params.get('time') || '',
     edit: params.get('edit') || '', // booking reference when changing an existing request
+    area: params.get('area') || '', // seating area, '' = no preference
   };
 }
 
@@ -16,5 +17,6 @@ export function selectionQuery(sel) {
   if (sel.party) q.set('party', sel.party);
   if (sel.time) q.set('time', sel.time);
   if (sel.edit) q.set('edit', sel.edit);
+  if (sel.area) q.set('area', sel.area);
   return q.toString();
 }

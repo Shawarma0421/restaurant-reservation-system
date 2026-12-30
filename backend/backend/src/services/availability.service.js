@@ -44,10 +44,12 @@ function checkBookingRules(branch, date, partySize) {
 }
 
 // SQL fragment: free active tables that fit the party for an interval ($tbl params supplied by caller)
-const FREE_TABLE_SQL = (branchParam, startParam, endParam, partyParam, excludeParam) => `
-  SELECT t.id, t.label, t.capacity
+// areaParam (optional): only tables in that seating area; NULL means any area
+const FREE_TABLE_SQL = (branchParam, startParam, endParam, partyParam, excludeParam, areaParam) => `
+  SELECT t.id, t.label, t.capacity, t.area
     FROM dining_tables t
    WHERE t.branch_id = ${branchParam} AND t.is_active AND t.capacity >= ${partyParam}
+     ${areaParam ? `AND (${areaParam}::text IS NULL OR t.area = ${areaParam})` : ''}
      AND NOT EXISTS (
        SELECT 1 FROM reservations r
         WHERE r.table_id = t.id
@@ -56,10 +58,21 @@ const FREE_TABLE_SQL = (branchParam, startParam, endParam, partyParam, excludePa
           AND tstzrange(r.start_time, r.occupied_until, '[)') && tstzrange(${startParam}, ${endParam}, '[)')
      )`;
 
-// Every bookable slot for the date (from the named service periods) with how many suitable tables are free.
-async function getAvailability(branchId, date, partySize) {
+// Seating areas that have at least one active table at the branch
+async function listAreas(branchId, db = { query }) {
+  const { rows } = await db.query(
+    'SELECT DISTINCT area FROM dining_tables WHERE branch_id = $1 AND is_active ORDER BY area',
+    [branchId]
+  );
+  return rows.map((r) => r.area);
+}
+
+// Every bookable slot for the date (from the named service periods) with how many suitable tables are free,
+// in total and per seating area. With `area`, a slot is available only if that area has a free table.
+async function getAvailability(branchId, date, partySize, area = null) {
   const branch = await getBookableBranch(branchId);
   checkBookingRules(branch, date, partySize);
+  const areas = await listAreas(branchId);
 
   const { rows } = await query(
     `WITH b AS (SELECT * FROM branches WHERE id = $1),
@@ -81,10 +94,13 @@ async function getAvailability(branchId, date, partySize) {
      )
      SELECT s.service, to_char(s.local_start, 'HH24:MI') AS time, s.start_time, s.end_time,
             s.start_time >= now() + make_interval(mins => s.min_notice_minutes) AS bookable_time,
-            (SELECT count(*)::int FROM (${FREE_TABLE_SQL('$1', 's.start_time', 's.occupied_until', '$3')}) ft) AS free_tables
+            (SELECT count(*)::int FROM (${FREE_TABLE_SQL('$1', 's.start_time', 's.occupied_until', '$3', null, '$4')}) ft) AS free_tables,
+            (SELECT COALESCE(json_object_agg(fa.area, fa.n), '{}'::json)
+               FROM (SELECT f.area, count(*)::int AS n
+                       FROM (${FREE_TABLE_SQL('$1', 's.start_time', 's.occupied_until', '$3')}) f GROUP BY f.area) fa) AS by_area
        FROM slots s
       ORDER BY s.local_start`,
-    [branchId, date, partySize]
+    [branchId, date, partySize, area]
   );
 
   return {
@@ -97,12 +113,16 @@ async function getAvailability(branchId, date, partySize) {
     timezone: branch.timezone,
     confirmation: branch.auto_confirm ? 'automatic' : 'staff_approval',
     isOpen: rows.length > 0,
+    areas,
+    area,
     slots: rows.map((r) => ({
       service: r.service,
       time: r.time,
       startTime: r.start_time,
       endTime: r.end_time,
       available: r.bookable_time && r.free_tables > 0,
+      tablesLeft: r.free_tables,
+      tablesByArea: r.by_area,
       reason: !r.bookable_time ? 'too_soon' : r.free_tables === 0 ? 'fully_booked' : null,
     })),
   };
@@ -138,10 +158,10 @@ async function resolveSlot(db, branch, date, time) {
 }
 
 // Smallest free active table that fits the party for an exact interval.
-async function findFreeTable(db, branchId, startTime, occupiedUntil, partySize, excludeReservationId = null) {
+async function findFreeTable(db, branchId, startTime, occupiedUntil, partySize, excludeReservationId = null, area = null) {
   const { rows } = await db.query(
-    `${FREE_TABLE_SQL('$1', '$2', '$3', '$4', '$5')} ORDER BY t.capacity, t.label LIMIT 1`,
-    [branchId, startTime, occupiedUntil, partySize, excludeReservationId]
+    `${FREE_TABLE_SQL('$1', '$2', '$3', '$4', '$5', '$6')} ORDER BY t.capacity, t.label LIMIT 1`,
+    [branchId, startTime, occupiedUntil, partySize, excludeReservationId, area]
   );
   return rows[0] || null;
 }
@@ -160,6 +180,7 @@ module.exports = {
   getBookableBranch,
   checkBookingRules,
   getAvailability,
+  listAreas,
   resolveSlot,
   findFreeTable,
   listFreeTables,

@@ -68,7 +68,7 @@ export default function OpsLayout() {
             </div>
           </div>
           <div className="row-center">
-            <span className="small muted" style={{ display: 'none' }}>{user.fullName}</span>
+            <span className="badge-sample" title="Restaurants, bookings and accounts in this prototype are sample data">Sample data</span>
             <span className="avatar" title={`${user.fullName} · ${ROLE_LABEL[user.role]}`} aria-label={`${user.fullName}, ${ROLE_LABEL[user.role]}`}>{initials(user.fullName)}</span>
           </div>
         </header>

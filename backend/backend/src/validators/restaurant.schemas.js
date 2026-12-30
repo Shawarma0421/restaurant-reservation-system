@@ -23,6 +23,7 @@ const availabilityQuery = z.object({
     .int('Party size must be a whole number')
     .min(1, 'Party size must be at least 1')
     .max(50, 'Party size is too large'),
+  area: z.string().trim().max(30).optional(), // count only tables in this seating area
 });
 
 module.exports = { idParams, branchParams, searchQuery, availabilityQuery };

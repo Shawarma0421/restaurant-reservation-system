@@ -49,11 +49,12 @@ async function myBranches(req, res) {
 // GET /api/staff/branches/:branchId/reservations?date=&service=&status=&search=   (FR-09, US-09)
 async function listBranchReservations(req, res) {
   const { branchId } = req.validated.params;
-  const { status, search, service } = req.validated.query;
+  const { status, search, service, upcoming } = req.validated.query;
   const date = req.validated.query.date || (await branchToday(branchId));
 
-  const params = [branchId, date];
-  const where = ['x.branch_id = $1', 'x.local_date = $2'];
+  // ?upcoming=1 lists bookings from today onwards (any date); otherwise one service date
+  const params = [branchId, upcoming ? await branchToday(branchId) : date];
+  const where = ['x.branch_id = $1', upcoming ? 'x.local_date >= $2' : 'x.local_date = $2'];
   if (status) { params.push(status); where.push(`x.status = $${params.length}`); }
   if (service) { params.push(service); where.push(`x.service = $${params.length}`); }
   if (search) {
@@ -63,7 +64,7 @@ async function listBranchReservations(req, res) {
   }
 
   const { rows } = await query(
-    `SELECT * FROM (${RESERVATION_SELECT}) x WHERE ${where.join(' AND ')} ORDER BY x.start_time, x.reference`,
+    `SELECT * FROM (${RESERVATION_SELECT}) x WHERE ${where.join(' AND ')} ORDER BY x.start_time, x.reference${upcoming ? ' LIMIT 200' : ''}`,
     params
   );
 
@@ -79,6 +80,7 @@ async function listBranchReservations(req, res) {
 
   res.json({
     date,
+    upcoming: Boolean(upcoming),
     services: await servicesOn(branchId, date),
     counts,
     data: rows.map((r) => formatReservation(r, { includeCustomer: true })),
@@ -106,7 +108,7 @@ async function getBranchReservation(req, res) {
 
   res.json({
     reservation: formatReservation(r, { includeCustomer: true }),
-    freeTables: freeTables.map((t) => ({ id: t.id, label: t.label, capacity: t.capacity })),
+    freeTables: freeTables.map((t) => ({ id: t.id, label: t.label, capacity: t.capacity, area: t.area })),
     history: history.rows.map((h) => ({
       from: h.from_status, to: h.to_status, reason: h.reason, at: h.created_at,
       by: h.actor_name ? `${h.actor_name} (${h.actor_role})` : null,
@@ -135,7 +137,7 @@ async function updateReservationStatus(req, res) {
   try {
     const updated = await withTransaction(async (db) => {
       const { rows } = await db.query(
-        `SELECT r.id, r.reference, r.customer_id, r.status, r.table_id, r.party_size, r.start_time, r.end_time, r.occupied_until,
+        `SELECT r.id, r.reference, r.customer_id, r.status, r.table_id, r.party_size, r.start_time, r.end_time, r.occupied_until, r.seating_area,
                 b.no_show_grace_minutes, now() AS now
            FROM reservations r JOIN branches b ON b.id = r.branch_id
           WHERE r.reference = $1 AND r.branch_id = $2
@@ -167,7 +169,8 @@ async function updateReservationStatus(req, res) {
         } else {
           const free = await listFreeTables(db, branchId, r.start_time, r.occupied_until, r.party_size, r.id);
           if (!free.length) throw new AppError(409, 'No suitable table is free at this time. Reject the request or ask the guest to choose another time.');
-          newTableId = free[0].id;
+          // Prefer the smallest free table in the area the guest asked for, else the smallest anywhere
+          newTableId = (free.find((t) => t.area === r.seating_area) || free[0]).id;
         }
       }
       // Rejected and cancelled bookings release their table

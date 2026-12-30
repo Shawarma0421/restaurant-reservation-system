@@ -103,8 +103,9 @@ async function seed() {
         }
       }
       tablesOf[r.key] = [];
-      for (const [label, capacity, active = true] of r.tables) {
-        const t = await db.query('INSERT INTO dining_tables (branch_id, label, capacity, is_active) VALUES ($1, $2, $3, $4) RETURNING id', [id, label, capacity, active]);
+      const AREAS = ['Main dining room', 'Window', 'Outdoor terrace']; // three seating areas per branch
+      for (const [n, [label, capacity, active = true]] of r.tables.entries()) {
+        const t = await db.query('INSERT INTO dining_tables (branch_id, label, capacity, is_active, area) VALUES ($1, $2, $3, $4, $5) RETURNING id', [id, label, capacity, active, AREAS[n % 3]]);
         tableId[`${r.key}:${label}`] = t.rows[0].id;
         if (active) tablesOf[r.key].push({ id: t.rows[0].id, label, capacity, busy: {} });
       }

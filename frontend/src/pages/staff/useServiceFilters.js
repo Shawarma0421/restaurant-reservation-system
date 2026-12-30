@@ -10,6 +10,7 @@ export function useServiceFilters() {
     status: params.get('status') || '',
     search: params.get('search') || '',
     ref: params.get('ref') || '',
+    upcoming: params.get('upcoming') === '1', // all bookings from today onwards
   };
   function set(changes) {
     const next = new URLSearchParams(params);

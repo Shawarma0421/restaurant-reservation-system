@@ -64,12 +64,14 @@ const hoursSchema = z
 const createTableSchema = z.object({
   label: z.string().trim().min(1).max(30),
   capacity: z.number().int().min(1).max(50),
+  area: z.string().trim().min(1, 'Enter a seating area').max(30).default('Main dining room'),
 });
 
 const updateTableSchema = z
   .object({
     label: z.string().trim().min(1).max(30),
     capacity: z.number().int().min(1).max(50),
+    area: z.string().trim().min(1, 'Enter a seating area').max(30),
     isActive: z.boolean(),
   })
   .partial()

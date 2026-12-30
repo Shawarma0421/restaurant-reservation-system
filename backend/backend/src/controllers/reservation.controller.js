@@ -1,7 +1,7 @@
 const { query, withTransaction } = require('../db/pool');
 const AppError = require('../utils/AppError');
 const { logAudit } = require('../services/audit.service');
-const { getBookableBranch, checkBookingRules, resolveSlot, findFreeTable } = require('../services/availability.service');
+const { getBookableBranch, checkBookingRules, resolveSlot, findFreeTable, listAreas } = require('../services/availability.service');
 const {
   assertTransition,
   NEXT_REFERENCE_SQL,
@@ -17,6 +17,19 @@ const SLOT_GONE = (time) =>
   new AppError(409, `${time} is no longer available. Your date and party size have been kept. Choose another time.`, [
     { field: 'time', message: 'No longer available' },
   ]);
+
+// The requested seating area must exist at the branch (NULL / empty = no preference)
+async function checkArea(db, branchId, area) {
+  if (!area) return null;
+  const areas = await listAreas(branchId, db);
+  if (!areas.includes(area)) {
+    throw new AppError(400, `${area} is not a seating area at this restaurant`, [{ field: 'seatingArea', message: 'Choose one of the listed areas' }]);
+  }
+  return area;
+}
+
+const AREA_GONE = (time, area) =>
+  new AppError(409, `No tables are left in ${area} at ${time}. Choose another area or time.`, [{ field: 'seatingArea', message: 'Fully booked' }]);
 
 async function loadReservation(db, whereSql, params) {
   const { rows } = await db.query(`${RESERVATION_SELECT} WHERE ${whereSql}`, params);
@@ -61,20 +74,21 @@ async function createReservation(req, res) {
       const branch = await getBookableBranch(body.branchId, db);
       checkBookingRules(branch, body.date, body.partySize);
       const s = await resolveSlot(db, branch, body.date, body.time);
+      const area = await checkArea(db, branch.id, body.seatingArea);
 
-      // Re-check availability on the server (AC-06.3)
-      const table = await findFreeTable(db, branch.id, s.start_time, s.occupied_until, body.partySize);
-      if (!table) throw SLOT_GONE(body.time);
+      // Re-check availability on the server (AC-06.3), in the chosen seating area if there is one
+      const table = await findFreeTable(db, branch.id, s.start_time, s.occupied_until, body.partySize, null, area);
+      if (!table) throw area ? AREA_GONE(body.time, area) : SLOT_GONE(body.time);
 
       const status = branch.auto_confirm ? 'confirmed' : 'pending';
       const { rows } = await db.query(
         `INSERT INTO reservations
            (reference, customer_id, branch_id, table_id, party_size, start_time, end_time,
-            occupied_until, status, special_request, idempotency_key)
-         VALUES (${NEXT_REFERENCE_SQL}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            occupied_until, status, special_request, idempotency_key, seating_area)
+         VALUES (${NEXT_REFERENCE_SQL}, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
          RETURNING id, reference, customer_id`,
         [customerId, branch.id, status === 'confirmed' ? table.id : null, body.partySize, s.start_time, s.end_time,
-         s.occupied_until, status, body.specialRequest || null, idempotencyKey]
+         s.occupied_until, status, body.specialRequest || null, idempotencyKey, area]
       );
       const inserted = rows[0];
 
@@ -105,7 +119,7 @@ async function editMyReservation(req, res) {
 
   const reservation = await withBookingRetry(body.time, async (db) => {
     const { rows } = await db.query(
-      `SELECT r.id, r.reference, r.customer_id, r.branch_id, r.status, r.start_time, r.table_id, b.cancellation_cutoff_hours
+      `SELECT r.id, r.reference, r.customer_id, r.branch_id, r.status, r.start_time, r.table_id, r.seating_area, b.cancellation_cutoff_hours
          FROM reservations r JOIN branches b ON b.id = r.branch_id
         WHERE r.reference = $1 AND r.customer_id = $2 FOR UPDATE OF r`,
       [reference, req.user.id]
@@ -120,9 +134,11 @@ async function editMyReservation(req, res) {
     const branch = await getBookableBranch(r.branch_id, db);
     checkBookingRules(branch, body.date, body.partySize);
     const s = await resolveSlot(db, branch, body.date, body.time);
+    // seatingArea in the request replaces the old choice; leaving it out keeps it
+    const area = body.seatingArea !== undefined ? await checkArea(db, branch.id, body.seatingArea) : r.seating_area;
 
-    const table = await findFreeTable(db, branch.id, s.start_time, s.occupied_until, body.partySize, r.id);
-    if (!table) throw SLOT_GONE(body.time);
+    const table = await findFreeTable(db, branch.id, s.start_time, s.occupied_until, body.partySize, r.id, area);
+    if (!table) throw area ? AREA_GONE(body.time, area) : SLOT_GONE(body.time);
 
     // Auto-confirm branches keep the booking confirmed on a (possibly new) table.
     // Staff-approval branches send the changed request back to Pending for review.
@@ -130,10 +146,11 @@ async function editMyReservation(req, res) {
     await db.query(
       `UPDATE reservations
           SET start_time = $2, end_time = $3, occupied_until = $4, party_size = $5, table_id = $6, status = $7,
-              special_request = CASE WHEN $8::boolean THEN $9 ELSE special_request END, status_reason = NULL
+              special_request = CASE WHEN $8::boolean THEN $9 ELSE special_request END, status_reason = NULL,
+              seating_area = $10
         WHERE id = $1`,
       [r.id, s.start_time, s.end_time, s.occupied_until, body.partySize, newStatus === 'confirmed' ? table.id : null, newStatus,
-       body.specialRequest !== undefined, body.specialRequest ?? null]
+       body.specialRequest !== undefined, body.specialRequest ?? null, area]
     );
     await recordStatusChange(db, {
       reservation: r, fromStatus: r.status, toStatus: newStatus, actorId: req.user.id,

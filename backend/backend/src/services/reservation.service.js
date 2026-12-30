@@ -74,7 +74,7 @@ async function recordStatusChange(db, { reservation, fromStatus, toStatus, actor
 // Shared SELECT used to return reservations in a consistent shape
 const RESERVATION_SELECT = `
   SELECT r.id, r.reference, r.status, r.party_size, r.special_request, r.status_reason,
-         r.start_time, r.end_time, r.occupied_until, r.created_at, r.customer_id, r.table_id,
+         r.start_time, r.end_time, r.occupied_until, r.created_at, r.customer_id, r.table_id, r.seating_area,
          to_char(r.start_time AT TIME ZONE b.timezone, 'YYYY-MM-DD') AS local_date,
          to_char(r.start_time AT TIME ZONE b.timezone, 'HH24:MI')    AS local_time,
          to_char(r.end_time   AT TIME ZONE b.timezone, 'HH24:MI')    AS local_end_time,
@@ -87,7 +87,7 @@ const RESERVATION_SELECT = `
          b.id AS branch_id, b.name AS branch_name, b.city AS branch_city, b.address, b.phone AS branch_phone,
          b.cancellation_cutoff_hours, b.auto_confirm, b.timezone,
          rest.id AS restaurant_id, rest.name AS restaurant_name, rest.image_url,
-         t.label AS table_label, t.capacity AS table_capacity,
+         t.label AS table_label, t.capacity AS table_capacity, t.area AS table_area,
          u.full_name AS customer_name, u.email AS customer_email, u.phone AS customer_phone
     FROM reservations r
     JOIN branches b       ON b.id = r.branch_id
@@ -115,6 +115,8 @@ function formatReservation(row, { includeCustomer = false } = {}) {
     partySize: row.party_size,
     table: row.table_label,
     tableCapacity: row.table_capacity,
+    seatingArea: row.seating_area,  // what the customer asked for (null = no preference)
+    tableArea: row.table_area,      // where the assigned table is
     specialRequest: row.special_request,
     canCancel: open,
     canEdit: open,

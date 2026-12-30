@@ -95,8 +95,8 @@ async function getBranch(req, res) {
 // GET /api/branches/:branchId/availability?date=YYYY-MM-DD&partySize=2   (FR-04, US-05)
 async function getBranchAvailability(req, res) {
   const { branchId } = req.validated.params;
-  const { date, partySize } = req.validated.query;
-  res.json(await getAvailability(branchId, date, partySize));
+  const { date, partySize, area } = req.validated.query;
+  res.json(await getAvailability(branchId, date, partySize, area || null));
 }
 
 // Public branch info: details, opening hours and the booking rules customers need to know.

@@ -1,6 +1,6 @@
 // Static copy, navigation and labels in one place (easy to edit or translate).
 
-export const APP_NAME = 'Reserve';
+export const APP_NAME = 'Tableful';
 export const TIMEZONE_LABEL = 'MYT';
 
 export const STATUS_LABEL = {
@@ -33,17 +33,19 @@ export const ROLE_LABEL = {
 
 export const RESTAURANT_STATUS_LABEL = { active: 'Active', pending: 'Pending approval', suspended: 'Suspended' };
 
-// Customer top navigation
+// Customer bottom navigation (Tableful design)
 export const CUSTOMER_NAV = {
   guest: [
-    { to: '/', label: 'Discover', end: true },
-    { to: '/login', label: 'Sign in' },
+    { to: '/', label: 'Discover', icon: 'home', end: true },
+    { to: '/cuisines', label: 'Cuisines', icon: 'plate' },
+    { to: '/login', label: 'Sign in', icon: 'user' },
   ],
   customer: [
-    { to: '/', label: 'Discover', end: true },
-    { to: '/my/reservations', label: 'My reservations' },
-    { to: '/notifications', label: 'Notifications', badge: 'unread' },
-    { to: '/profile', label: 'Profile' },
+    { to: '/', label: 'Discover', icon: 'home', end: true },
+    { to: '/cuisines', label: 'Cuisines', icon: 'plate' },
+    { to: '/my/reservations', label: 'Tables', icon: 'calendar' },
+    { to: '/notifications', label: 'Alerts', icon: 'bell', badge: 'unread' },
+    { to: '/profile', label: 'Account', icon: 'user' },
   ],
 };
 
@@ -117,8 +119,8 @@ export const AUDIT_GROUPS = [
 ];
 
 export const COPY = {
-  heroTitle: 'Where are we eating?',
-  heroText: 'Find a restaurant and reserve a table for your next outing.',
+  heroTitle: 'Every restaurant in town, at one table',
+  heroText: 'Find a place you will love and reserve a table in under a minute.',
   heroImage: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=1600&q=70',
   accountTitle: 'Account access',
   accountText: 'Sign in to book a table or open your assigned workspace.',

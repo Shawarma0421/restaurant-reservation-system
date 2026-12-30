@@ -16,6 +16,7 @@ const listQuery = z.object({
   status: z.enum(['pending', 'confirmed', 'rejected', 'cancelled', 'seated', 'completed', 'no_show']).optional(),
   search: z.string().trim().max(100).optional(), // reference, customer name, email or phone
   service: z.string().trim().max(40).optional(), // service period name, e.g. Dinner
+  upcoming: z.enum(['1', 'true']).optional(), // list every booking from today onwards instead of one date
 });
 
 const dateQuery = z.object({ date: dateStr.optional(), service: z.string().trim().max(40).optional() });

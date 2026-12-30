@@ -31,16 +31,18 @@ function BookingCard({ r, selected, onSelect, onCancel, onEdit }) {
       <KV rows={[
         ['Branch', r.branch.name],
         ['Status', CUSTOMER_STATUS_TEXT[r.status]],
-        r.table && ['Table', r.table],
+        r.table && ['Table', r.tableArea ? `${r.table} · ${r.tableArea}` : r.table],
+        !r.table && ['Seating area', r.seatingArea || 'No preference'],
         r.specialRequest && ['Note', r.specialRequest],
       ]} />
       {(r.canEdit || r.canCancel) && (
         <div className="row-center" onClick={(e) => e.stopPropagation()}>
-          {r.canEdit && <Button variant="secondary" onClick={onEdit}>Edit request</Button>}
-          {r.canCancel && <Button variant="danger" onClick={onCancel}>Request cancellation</Button>}
+          {/* A pending request is still a request; once confirmed it is a booking */}
+          {r.canEdit && <Button variant="secondary" onClick={onEdit}>{r.status === 'pending' ? 'Edit request' : 'Change booking'}</Button>}
+          {r.canCancel && <Button variant="danger" onClick={onCancel}>{r.status === 'pending' ? 'Withdraw request' : 'Cancel booking'}</Button>}
         </div>
       )}
-      {r.canCancel && <p className="small muted">Cancellation closes at {clockTime(r.cancelBefore)} {TIMEZONE_LABEL} on {shortDate(new Date(r.cancelBefore).toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }))}.</p>}
+      {r.canCancel && <p className="small muted">You can change or cancel online until {clockTime(r.cancelBefore)} {TIMEZONE_LABEL} on {shortDate(new Date(r.cancelBefore).toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }))}.</p>}
       {['pending', 'confirmed'].includes(r.status) && !r.canCancel && <p className="small muted">Online changes have closed. Please call the restaurant{r.branch.phone ? ` on ${r.branch.phone}` : ''}.</p>}
     </Card>
   );
@@ -65,17 +67,23 @@ export default function MyReservationsPage() {
     return api('/reservations/my', { query: { scope } }).then((d) => { setList(d.data); return d.data; }).catch((err) => setError(err.message));
   }, [scope]);
 
-  useEffect(() => { setList(null); load(); }, [load]);
+  useEffect(() => { load(); }, [load]);
 
   const selectedRef = params.get('ref') || list?.[0]?.reference;
   const selected = list?.find((r) => r.reference === selectedRef) || list?.[0];
 
+  // Load the activity for the selected booking. The previous one stays on screen (dimmed) until
+  // the new one arrives, so the page does not collapse and jump on every click.
   useEffect(() => {
-    setDetail(null); setCancelling(false);
-    if (selected) api(`/reservations/my/${selected.reference}`).then(setDetail).catch(() => {});
+    setCancelling(false);
+    if (!selected) return undefined;
+    let live = true;
+    api(`/reservations/my/${selected.reference}`).then((d) => { if (live) setDetail({ ...d, ref: selected.reference }); }).catch(() => {});
+    return () => { live = false; };
   }, [selected?.reference, selected?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function select(ref) {
+    if (ref === selected?.reference && !params.get('new') && !params.get('updated')) return; // already showing it
     const next = new URLSearchParams(params);
     next.set('ref', ref); next.delete('new'); next.delete('updated');
     setParams(next, { replace: true });
@@ -94,7 +102,7 @@ export default function MyReservationsPage() {
     } finally { setBusy(false); }
   }
 
-  const edit = (r) => navigate(`/restaurants/${r.restaurant.id}?${selectionQuery({ branch: r.branch.id, date: r.date, party: r.partySize, time: r.time, edit: r.reference })}`);
+  const edit = (r) => navigate(`/restaurants/${r.restaurant.id}?${selectionQuery({ branch: r.branch.id, date: r.date, party: r.partySize, time: r.time, edit: r.reference, area: r.seatingArea || '' })}`);
   const history = detail?.history ? [...detail.history].reverse() : [];
 
   return (
@@ -122,9 +130,9 @@ export default function MyReservationsPage() {
             ))}
           </div>
 
-          <Card className="stack sticky-panel" aria-live="polite">
+          <Card className={`stack sticky-panel ${detail && detail.ref !== selected?.reference ? 'is-refreshing' : ''}`} aria-live="polite">
             <h2 className="card-title" style={{ fontSize: 'var(--text-xl)' }}>Booking activity</h2>
-            {!detail && <Loading />}
+            {!detail && <div className="activity-loading"><Loading /></div>}
             {history.map((h, i) => {
               const [title, text] = ACTIVITY[h.to];
               return (

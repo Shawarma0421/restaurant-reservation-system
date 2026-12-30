@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { relativeStamp } from '../../utils/format';
@@ -108,12 +108,12 @@ function Profile() {
   );
 }
 
-// Customer · Notifications and profile (UI page 7, FR-07/13)
+// Customer · Notifications (/notifications) or profile (/profile) — one per tab (UI page 7, FR-07/13)
 export default function AccountSettingsPage() {
+  const { pathname } = useLocation();
   return (
-    <div className="grid-2">
-      <Notifications />
-      <Profile />
+    <div className="narrow-page">
+      {pathname === '/notifications' ? <Notifications /> : <Profile />}
     </div>
   );
 }
