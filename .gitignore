@@ -8,3 +8,6 @@ dist/
 .vscode/
 *.log
 Thumbs.db
+
+backend-step*/
+frontend-step*/
